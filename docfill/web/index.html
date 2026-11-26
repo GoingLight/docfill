@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DocFill</title>
+<style>
+  :root { --bg:#f6f7fb; --card:#fff; --ink:#1b2130; --muted:#6b7280; --line:#e5e7eb; --accent:#2a3e8f; --ok:#15803d; --warn:#b45309; --bad:#b91c1c; --hl:#fff3c4; --hl2:#ffd666; }
+  * { box-sizing:border-box }
+  body { margin:0; font:14px/1.45 -apple-system,Segoe UI,Roboto,sans-serif; color:var(--ink); background:var(--bg) }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 20px; display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+  header h1 { font-size:16px; margin:0 }
+  main { max-width:1300px; margin:20px auto; padding:0 16px }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:14px }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap }
+  .muted { color:var(--muted) } .small { font-size:12px }
+  input, select, textarea, button { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:#fff }
+  button { cursor:pointer } button.primary { background:var(--accent); color:#fff; border-color:var(--accent) } button.ghost { background:transparent }
+  table.list { width:100%; border-collapse:collapse; margin-top:8px }
+  .list th, .list td { text-align:left; padding:6px; border-top:1px solid var(--line); vertical-align:top }
+  .list th { font-weight:600; color:var(--muted); font-size:12px; border-top:0 }
+  .st { font-size:12px; padding:2px 8px; border-radius:999px; background:#eef; white-space:nowrap }
+  .st.ready{background:#dcfce7;color:var(--ok)} .st.queued,.st.indexing{background:#fef3c7;color:var(--warn)} .st.error,.st.not_a_template{background:#fee2e2;color:var(--bad)}
+  .tpl { cursor:pointer } .tpl:hover { background:#fafbff }
+  .hidden { display:none }
+  .drop { border:2px dashed var(--line); border-radius:10px; padding:18px; text-align:center; color:var(--muted) }
+  .drop.over { border-color:var(--accent); color:var(--accent) }
+  .split { display:grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); gap:14px }
+  @media (max-width: 900px) { .split { grid-template-columns: 1fr } }
+  .doc { background:#fff; border:1px solid var(--line); padding:28px 32px; font:13px/1.55 "Times New Roman",serif; max-height:75vh; overflow:auto }
+  .doc table { width:100%; border-collapse:collapse; margin:8px 0 } .doc td { vertical-align:top; padding:4px 8px; width:50% }
+  .doc p { margin:0 0 8px }
+  .f { background:var(--hl); border-bottom:2px solid #e0b400; padding:0 3px; border-radius:3px; font:12px ui-monospace,Menlo,monospace; cursor:pointer }
+  .f.unknown { background:#ffe4e6; border-bottom-color:var(--bad) }
+  .f.off { background:#eee; border-bottom-color:#aaa; text-decoration:line-through; color:#888 }
+  .f.sel { background:var(--hl2) }
+  .fields td { padding:4px; border-top:1px solid var(--line); vertical-align:top } .fields { width:100%; border-collapse:collapse }
+  .fields tr.sel { background:#fffbe6 } .fields tr.off { opacity:.45 }
+  .fields input.k { width:100%; font-family:ui-monospace,Menlo,monospace; font-size:12px }
+  .ctx { font-size:11px; color:var(--muted); margin-top:2px }
+  .tag { font-size:11px; color:var(--bad) }
+  pre.out { white-space:pre-wrap; font-size:12px; background:#f8f9fc; padding:8px; border-radius:6px; max-height:240px; overflow:auto }
+</style>
+</head>
+<body>
+<header>
+  <h1>DocFill · шаблоны компании</h1>
+  <span class="muted small" id="who"></span>
+  <span style="flex:1"></span>
+  <input id="key" placeholder="X-Api-Key" size="36">
+  <button id="login">Войти</button>
+</header>
+<main>
+  <div class="card">
+    <div class="drop" id="drop">Перетащите .docx-бланки или <label style="color:var(--accent);cursor:pointer"><input type="file" id="files" multiple accept=".docx" class="hidden">выберите файлы</label>.<br>
+      <span class="small">Загружайте <b>пустые</b> бланки — без данных сотрудников. Модель найдёт места для заполнения и подпишет поля; ФИО, названия организаций и номера из бланка ей не передаются.</span></div>
+    <div class="row small" style="margin-top:10px">
+      <label><input type="checkbox" id="extAi"> Разрешить внешний AI для разбора бланков</label>
+      <span class="muted" id="extInfo"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row"><b>Шаблоны</b> <span class="muted small" id="count"></span> <span style="flex:1"></span> <button class="ghost" id="refresh">Обновить</button></div>
+    <table class="list" id="list"><thead><tr><th>Файл</th><th>Документ</th><th>Язык</th><th>Статус</th><th>Полей</th><th>Подтверждён</th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <div class="card hidden" id="detail">
+    <div class="row"><b id="dname"></b> <span class="muted small" id="dtitle"></span> <span style="flex:1"></span>
+      <button class="ghost" id="rebuild">Разобрать заново</button>
+      <button class="ghost" id="del">Удалить</button>
+      <button id="save">Сохранить</button>
+      <button class="primary" id="confirm">Подтвердить</button></div>
+    <div class="small muted" id="dnotes"></div>
+    <div class="split" style="margin-top:10px">
+      <div class="doc" id="doc"></div>
+      <div>
+        <table class="fields" id="fields"><thead><tr><th>Ключ</th><th>Тип</th><th>Откуда</th><th title="обязательное">Обяз.</th><th title="поле включено">Вкл.</th></tr></thead><tbody></tbody></table>
+        <div class="small muted" style="margin-top:6px">Красным — ключ не из словаря (новое поле). Чтобы связать с данными сотрудника, выберите ключ из списка. Одинаковый ключ у двух полей = одно значение в двух местах.</div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <div class="row"><b>Проверить заполнение</b>
+        <input id="tryText" size="46" placeholder="отпуск с 1 по 14 декабря, замещает Петров">
+        <input id="tryWho" size="22" placeholder="email / ФИО сотрудника">
+        <button id="tryBtn">Собрать</button></div>
+      <div id="tryAsk"></div>
+      <pre class="out hidden" id="tryOut"></pre>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row"><b>Сотрудники</b> <span class="muted small" id="pcount"></span> <span style="flex:1"></span>
+      <label style="color:var(--accent);cursor:pointer">Загрузить Excel/CSV <input type="file" id="people" accept=".xlsx,.csv" class="hidden"></label></div>
+    <div class="small muted">Колонки по заголовкам: ФИО, Отдел, Должность, Email, Телефон, Руководитель, Табельный.</div>
+  </div>
+</main>
+<datalist id="keylist"></datalist>
+<script>
+const $ = s => document.querySelector(s);
+let key = ''; try { key = localStorage.getItem('docfill_key') || ''; } catch (e) {}
+$('#key').value = key;
+const H = () => ({'X-Api-Key': key});
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let cur = null, schema = null, KEYS = {}, edits = {};
+const TYPES = ['text','date','number','phone','email','time','checkbox','choice'];
+const SOURCES = ['person','company','org','request','computed'];
+const ST = {queued:'в очереди', indexing:'разбирается…', ready:'готов', error:'ошибка', not_a_template:'не бланк'};
+
+async function api(path, opt = {}) {
+  const r = await fetch(path, {...opt, headers: {...H(), ...(opt.headers || {})}});
+  if (!r.ok) throw new Error((await r.text()).slice(0, 300));
+  return r.json();
+}
+
+async function load() {
+  if (!key) return;
+  let rows;
+  try { rows = await api('/v2/templates'); } catch (e) { $('#who').textContent = 'ключ не подошёл'; return; }
+  $('#who').textContent = 'вход выполнен';
+  $('#count').textContent = rows.length ? `(${rows.length})` : '';
+  $('#list tbody').innerHTML = rows.map(t => `
+    <tr class="tpl" data-n="${esc(t.name)}">
+      <td>${esc(t.name)}</td>
+      <td>${esc(t.title || '')}<div class="small muted">${esc(t.summary || t.detail || '')}</div></td>
+      <td>${esc(t.locale || '')}</td>
+      <td><span class="st ${t.status}">${ST[t.status] || t.status}</span>${t.status !== 'ready' && t.detail ? `<div class="small muted">${esc(t.detail)}</div>` : ''}</td>
+      <td>${t.fields ?? ''}${t.unknown && t.unknown.length ? ` <span class="tag">${t.unknown.length} новых</span>` : ''}</td>
+      <td>${t.confirmed ? '✓' : ''}</td></tr>`).join('');
+  document.querySelectorAll('#list .tpl').forEach(tr => tr.onclick = () => open(tr.dataset.n));
+  if (rows.some(t => t.status === 'queued' || t.status === 'indexing')) setTimeout(load, 3000);
+  try { const p = await api('/v1/people/count'); $('#pcount').textContent = `(${p.count})`; } catch (e) {}
+  try {
+    const st = await api('/v2/settings');
+    $('#extAi').checked = st.external_ai; $('#extAi').disabled = !st.external_model;
+    $('#extInfo').textContent = st.external_model
+      ? (st.external_ai ? `разбор: ${st.external_model} (за пределами Узбекистана)` : `разбор: ${st.local_model || 'локальная модель'}`)
+      : `внешний AI не настроен на сервере; разбор: ${st.local_model || 'локальная модель'}`;
+  } catch (e) {}
+}
+$('#extAi').onchange = async e => {
+  if (e.target.checked && !confirm('Текст бланков (без ФИО и реквизитов) будет отправляться внешнему AI-провайдеру за пределами Узбекистана. Клиент дал на это согласие?')) { e.target.checked = false; return; }
+  await api('/v2/settings', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({external_ai: e.target.checked})});
+  load();
+};
+
+async function open(name) {
+  let d;
+  try { d = await api('/v2/templates/' + encodeURIComponent(name)); } catch (e) { return; }
+  cur = name; schema = d.schema; KEYS = d.keys; edits = {};
+  $('#keylist').innerHTML = Object.entries(KEYS).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  $('#detail').classList.remove('hidden');
+  $('#dname').textContent = name;
+  $('#dtitle').textContent = `${schema.title || ''} · ${schema.locale || ''}${schema.confirmed ? ' · подтверждён' : ''}`;
+  $('#dnotes').textContent = (schema.notes || []).join(' · ');
+  $('#doc').innerHTML = d.html;
+  const known = new Set(schema.fields.filter(f => f.known).map(f => f.key));
+  document.querySelectorAll('#doc .f').forEach(s => {
+    if (!known.has(s.dataset.key) && !s.dataset.key.includes('chk_')) s.classList.add('unknown');
+    s.onclick = () => select(s.dataset.key, true);
+  });
+  $('#fields tbody').innerHTML = schema.fields.map(f => `
+    <tr data-k="${esc(f.key)}">
+      <td><input class="k" list="keylist" value="${esc(f.key)}" style="${f.known || f.type === 'checkbox' ? '' : 'color:var(--bad)'}">
+          <div class="ctx">${esc((f.context || [''])[0])}</div></td>
+      <td><select class="t">${TYPES.map(t => `<option ${t === f.type ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+      <td><select class="s">${SOURCES.map(t => `<option ${t === f.source ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+      <td><input type="checkbox" class="r" ${f.required !== false ? 'checked' : ''}></td>
+      <td><input type="checkbox" class="e" checked></td></tr>`).join('');
+  document.querySelectorAll('#fields tbody tr').forEach(tr => {
+    const k = tr.dataset.k;
+    tr.onclick = () => select(k, false);
+    tr.querySelector('.e').onchange = ev => {
+      tr.classList.toggle('off', !ev.target.checked);
+      document.querySelectorAll(`#doc .f[data-key="${CSS.escape(k)}"]`).forEach(s => s.classList.toggle('off', !ev.target.checked));
+    };
+  });
+  $('#tryAsk').innerHTML = ''; $('#tryOut').classList.add('hidden');
+  $('#detail').scrollIntoView({behavior: 'smooth'});
+}
+
+function select(k, fromDoc) {
+  document.querySelectorAll('#doc .f').forEach(s => s.classList.toggle('sel', s.dataset.key === k));
+  document.querySelectorAll('#fields tbody tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.k === k));
+  const target = fromDoc ? document.querySelector(`#fields tr[data-k="${CSS.escape(k)}"]`) : document.querySelector(`#doc .f[data-key="${CSS.escape(k)}"]`);
+  if (target) target.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+}
+
+function collect() {
+  return [...document.querySelectorAll('#fields tbody tr')].map(tr => {
+    const k = tr.dataset.k, nk = tr.querySelector('.k').value.trim();
+    return {key: k, new_key: nk && nk !== k ? nk : null, type: tr.querySelector('.t').value,
+            source: tr.querySelector('.s').value, required: tr.querySelector('.r').checked,
+            enabled: tr.querySelector('.e').checked};
+  });
+}
+
+async function saveSchema(confirm) {
+  if (!cur) return;
+  try {
+    await api(`/v2/templates/${encodeURIComponent(cur)}/schema`, {method: 'PUT', headers: {'content-type': 'application/json'},
+      body: JSON.stringify({fields: collect(), confirm})});
+  } catch (e) { alertBox(e.message); return; }
+  await open(cur); load();
+}
+
+function alertBox(msg) { $('#dnotes').textContent = msg; }
+
+$('#save').onclick = () => saveSchema(false);
+$('#confirm').onclick = () => saveSchema(true);
+$('#rebuild').onclick = async () => { await api(`/v2/templates/${encodeURIComponent(cur)}/rebuild`, {method: 'POST'}); $('#detail').classList.add('hidden'); load(); };
+$('#del').onclick = async () => { await api(`/v2/templates/${encodeURIComponent(cur)}`, {method: 'DELETE'}); $('#detail').classList.add('hidden'); load(); };
+
+let answers = {};
+async function tryFill() {
+  const body = {text: $('#tryText').value, applicant_id: $('#tryWho').value || null, template: cur, answers};
+  $('#tryOut').classList.remove('hidden'); $('#tryOut').textContent = 'собираю…';
+  let r;
+  try { r = await api('/v2/fill', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)}); }
+  catch (e) { $('#tryOut').textContent = e.message; return; }
+  if (r.status === 'ok') {
+    const blob = new Blob([Uint8Array.from(atob(r.file), c => c.charCodeAt(0))], {type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = r.filename; a.click();
+    $('#tryOut').textContent = `готово: ${r.filename}\nзаполнено: ${r.filled.join(', ')}`;
+    $('#tryAsk').innerHTML = ''; answers = {};
+  } else if (r.status === 'ask') {
+    $('#tryOut').textContent = 'уже известно:\n' + Object.entries(r.values).map(([k, v]) => `  ${k}: ${v}`).join('\n');
+    $('#tryAsk').innerHTML = '<div class="small" style="margin:8px 0 4px"><b>Не хватает:</b></div>' + r.asks.map(a => `
+      <div class="row small" style="margin-bottom:4px"><span style="min-width:200px"><code>${esc(a.key)}</code> <span class="muted">${esc(a.question || '')}</span></span>
+      <input data-ask="${esc(a.key)}" type="${a.type === 'date' ? 'date' : 'text'}" size="30"></div>`).join('') +
+      '<button id="tryMore">Дособрать</button>';
+    $('#tryMore').onclick = () => {
+      document.querySelectorAll('[data-ask]').forEach(i => { if (i.value) answers[i.dataset.ask] = i.value; });
+      tryFill();
+    };
+  } else {
+    $('#tryOut').textContent = JSON.stringify(r, null, 1);
+  }
+}
+$('#tryBtn').onclick = () => { answers = {}; tryFill(); };
+
+async function upload(files) {
+  const fd = new FormData(); [...files].forEach(f => fd.append('files', f));
+  try { const r = await api('/v2/templates', {method: 'POST', body: fd});
+    if (r.rejected.length) alertBox('не принято: ' + r.rejected.map(x => x.file).join(', ')); } catch (e) { alertBox(e.message); }
+  load();
+}
+$('#files').onchange = e => { upload(e.target.files); e.target.value = ''; };
+const drop = $('#drop');
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('over'); };
+drop.ondragleave = () => drop.classList.remove('over');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); upload(e.dataTransfer.files); };
+
+$('#people').onchange = async e => {
+  const fd = new FormData(); fd.append('file', e.target.files[0]); e.target.value = '';
+  try { const r = await api('/v1/people', {method: 'POST', body: fd}); $('#pcount').textContent = `(${r.count})`; }
+  catch (err) { $('#pcount').textContent = 'ошибка: ' + err.message; }
+};
+$('#login').onclick = () => { key = $('#key').value.trim(); try { localStorage.setItem('docfill_key', key); } catch (e) {} load(); };
+$('#refresh').onclick = load;
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+services:
+  docfill:
+    build: .
+    image: docfill:1.0.0
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DOCFILL_DATA: /data
+    volumes:
+      - docfill-data:/data
+    ports:
+      - "127.0.0.1:8010:8010"   # наружу — через nginx/Caddy с HTTPS
+
+volumes:
+  docfill-data:
